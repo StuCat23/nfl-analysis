@@ -157,3 +157,29 @@ def build_email(data, chart_path):
     msg.add_alternative(html, subtype="html")
     msg.get_payload()[1].add_related(chart_path.read_bytes(), "image", "png", cid=chart_cid)
     return msg, html
+
+
+# --- Send email (with retries) ---
+def send_email(msg, attempts=3, wait_seconds=30):
+    if not (SMTP_USER and SMTP_PASSWORD):
+        raise RuntimeError("SMTP_USER and SMTP_PASSWORD must be set in .env")
+
+    for attempt in range(1, attempts + 1):
+        try:
+            if SMTP_PORT == 465:
+                server = smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, context=ssl.create_default_context(), timeout=30)
+            else:
+                server = smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=30)
+                server.starttls(context=ssl.create_default_context())
+            with server:
+                server.login(SMTP_USER, SMTP_PASSWORD)
+                server.send_message(msg)
+            log.info("Email sent to %s", msg["To"])
+            return
+        except smtplib.SMTPAuthenticationError:
+            raise  # wrong password: retrying won't help
+        except (smtplib.SMTPException, OSError) as e:
+            log.warning("Send attempt %d/%d failed: %s", attempt, attempts, e)
+            if attempt == attempts:
+                raise
+            time.sleep(wait_seconds)
