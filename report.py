@@ -183,3 +183,40 @@ def send_email(msg, attempts=3, wait_seconds=30):
             if attempt == attempts:
                 raise
             time.sleep(wait_seconds)
+
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Build and email the weekly NFL report.")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="save preview.html instead of sending an email")
+    args = parser.parse_args()
+
+    log.info("Starting weekly report (dry run: %s)", args.dry_run)
+    try:
+        nfl.CHART_DIR.mkdir(exist_ok=True)
+        df = nfl.load_plays(nfl.download_season())
+        plays = nfl.offensive_plays(df)
+        nfl.team_efficiency(plays) # creates the chart image
+        chart_path = nfl.CHART_DIR / "1_team_efficiency.png"
+
+        data = build_report_data(df, plays)
+        msg, html = build_email(data, chart_path)
+
+        if args.dry_run:
+            # Point the image at the file on disk so the preview shows it in a browser
+            preview = html.replace('src="cid:', 'data-cid="').replace(
+                'width="600"', f'src="{chart_path.as_posix()}" width="600"')
+            PREVIEW_FILE.write_text(preview, encoding="utf-8")
+            log.info("Dry run: preview saved to %s", PREVIEW_FILE.name)
+        else:
+            send_email(msg)
+    except Exception:
+        log.exception("Weekly report FAILED") # writes the full error to report.log
+        sys.exit(1) # non-zero exit tells the scheduler something went wrong
+
+    log.info("Done")
+
+
+if __name__ == "__main__":
+    main()

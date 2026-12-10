@@ -4,3 +4,5 @@ charts/
 data/
 .env
 .env.local
+*.log
+preview.html
