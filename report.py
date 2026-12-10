@@ -84,3 +84,76 @@ def build_report_data(df, plays):
 
     return {"week": week, "results": results, "top10": top10, "top_qbs": top_qbs,
             "riser": (biggest_riser, int(movement[biggest_riser])), "favorite": favorite}
+
+
+# --- Turn the numbers into an email ---
+
+def move_label(move):
+    if move > 0:
+        return f'<span style="color:#008a17">▲{move}</span>'
+    if move < 0:
+        return f'<span style="color:#dc3c3d">▼{-move}</span>'
+    return '<span style="color:#999">–</span>'
+
+
+def render_html(data, chart_cid):
+    td = 'style="padding:4px 10px;border-bottom:1px solid #eee"'
+    games = "".join(
+        f"<tr><td {td}>{escape(g['away'])} {g['away_score']}</td>"
+        f"<td {td}>@ {escape(g['home'])} {g['home_score']}</td></tr>"
+        for g in data["results"]
+    )
+    rankings = "".join(
+        f"<tr><td {td}>{r['rank']}</td><td {td}><b>{escape(r['team'])}</b></td>"
+        f"<td {td}>{r['net_epa']:+.3f}</td><td {td}>{move_label(r['move'])}</td></tr>"
+        for r in data["top10"]
+    )
+    qbs = "".join(
+        f"<li><b>{escape(q['name'])}</b> ({escape(q['team'])}): "
+        f"{q['epa']:+.2f} EPA per dropback on {q['dropbacks']} dropbacks</li>"
+        for q in data["top_qbs"]
+    ) or "<li>Not enough data yet this week.</li>"
+
+    fav = ""
+    if data["favorite"]:
+        f = data["favorite"]
+        fav = (f"<p style='background:#f4f8fd;padding:10px'>Your team, <b>{escape(f['team'])}</b>, "
+               f"is ranked <b>#{f['rank']}</b> {move_label(f['move'])}</p>")
+
+    team, jump = data["riser"]
+    return f"""\
+<html><body style="font-family:Arial,sans-serif;color:#191919;max-width:640px">
+  <h2>NFL Weekly Report: Week {data['week']}</h2>
+  {fav}
+  <h3>Results</h3>
+  <table style="border-collapse:collapse">{games}</table>
+  <h3>Power rankings (net EPA per play)</h3>
+  <p style="color:#666">Biggest riser: <b>{escape(team)}</b> {move_label(jump)}</p>
+  <table style="border-collapse:collapse">
+    <tr><th align="left" {td}>#</th><th align="left" {td}>Team</th>
+        <th align="left" {td}>Net EPA</th><th align="left" {td}>Move</th></tr>
+    {rankings}
+  </table>
+  <h3>Top QBs this week</h3>
+  <ul>{qbs}</ul>
+  <h3>Season so far</h3>
+  <img src="cid:{chart_cid[1:-1]}" width="600" alt="Team efficiency chart">
+  <p style="color:#999;font-size:12px">Data: nflverse. Sent automatically by report.py.</p>
+</body></html>"""
+
+
+def build_email(data, chart_path):
+    chart_cid = make_msgid() # unique ID so the html can point to the attached imaage
+    msg = EmailMessage()
+    msg["Subject"] = f"NFL Weekly Report: Week {data['week']}"
+    msg["From"] = SMTP_USER or "report@example.com"
+    msg["To"] = REPORT_TO or "you@example.com"
+
+    # Plain text version for email apps that don't show HTML
+    top = ", ".join(f"{r['rank']}. {r['team']}" for r in data["top10"][:5])
+    msg.set_content(f"NFL Week {data['week']} report.\nTop 5: {top}\n(View in an HTML email app for the full report.)")
+
+    html = render_html(data, chart_cid)
+    msg.add_alternative(html, subtype="html")
+    msg.get_payload()[1].add_related(chart_path.read_bytes(), "image", "png", cid=chart_cid)
+    return msg, html
