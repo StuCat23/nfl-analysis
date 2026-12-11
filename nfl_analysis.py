@@ -10,7 +10,7 @@ SEASON = 2026
 BASE = Path(__file__).parent
 DATA_DIR = BASE / "data"
 CHART_DIR =  BASE / "charts"
-URL = f"https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_{SEASON}.parquet"
+URL = "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_{season}.parquet"
 MAX_AGE_HOURS = 12 # re-download if our copy is older than this (data updates during the season)
 
 
@@ -34,10 +34,10 @@ plt.rcParams.update({
 
 # --- Getting the data --- #
 
-def download_season():
+def download_season(season=SEASON):
     """Download the season file unless we already have a fresh copy."""
     DATA_DIR.mkdir(exist_ok=True)
-    path = DATA_DIR / f"pbp_{SEASON}.parquet"
+    path = DATA_DIR / f"pbp_{season}.parquet"
 
     if path.exists():
         age_hours = (time.time() - path.stat().st_mtime) / 3600
@@ -45,8 +45,8 @@ def download_season():
             print(f"Using cached data ({age_hours:.1f} hours old)")
             return path
 
-    print(f"Downloading {SEASON} play-by-play data...")
-    with requests.get(URL, stream=True, timeout=60) as resp:
+    print(f"Downloading {season} play-by-play data...")
+    with requests.get(URL.format(season=season), stream=True, timeout=60) as resp:
         resp.raise_for_status()
         with path.open("wb") as f:
             for chunk in resp.iter_content(chunk_size=1024 * 1024):
